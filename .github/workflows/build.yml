@@ -1,5 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,9 +15,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
+      - name: Prepare signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "Missing secret KEYSTORE_B64"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key.p12"
       - run: gradle assembleDebug
         working-directory: src
-      - uses: actions/upload-artifact@v4
-        with:
-          name: StickerStudio-apk
-          path: src/app/build/outputs/apk/debug/app-debug.apk
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/key.p12
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp src/app/build/outputs/apk/debug/app-debug.apk StickerStudio.apk
+          gh release create "v${{ github.run_number }}" StickerStudio.apk --title "Version 1.${{ github.run_number }}" --notes "Update" --latest
